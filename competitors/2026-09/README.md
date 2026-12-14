@@ -100,11 +100,11 @@ abbreviated.
 | temporal_tuned | 1.29.7 | 0.76s | 0.749-0.773 | 19.0ms | 19.0ms | in the worker process | 3.11.16 |
 | hatchet | v0.107.0 | 1.237s | 1.113-1.339 | 30.9ms | 30.9ms | in the worker process | 3.12.14 |
 | windmill_script | 1.811.1 EE | 1.504s | 1.428-1.535 | 37.6ms | 37.6ms | process per task | 3.13.5 |
-| windmill_nsjail_tuned | 1.811.1 | 1.567s | 1.561-1.600 | 39.2ms | 39.2ms | nsjail sandbox per task (EE) | 3.13.5 |
+| windmill_nsjail_tuned | 1.811.1 | 1.567s | 1.561-1.600 | 39.2ms | 39.2ms | nsjail sandbox per task | 3.13.5 |
 | windmill_tuned | 1.811.1 | 1.594s | 1.583-1.601 | 39.9ms | 39.9ms | process per task | 3.13.5 |
 | kestra_process_tuned | 2.0.2 | 2.381s | 2.295-2.424 | 59.5ms | 59.5ms | process per task | 3.12.3 |
 | temporal | 1.29.7 | 2.995s | 2.994-2.996 | 74.9ms | 74.9ms | in the worker process | 3.11.16 |
-| windmill_nsjail | 1.811.1 | 3.388s | 3.380-3.427 | 84.7ms | 84.7ms | nsjail sandbox per task (EE) | 3.13.5 |
+| windmill_nsjail | 1.811.1 | 3.388s | 3.380-3.427 | 84.7ms | 84.7ms | nsjail sandbox per task | 3.13.5 |
 | windmill | 1.811.1 | 3.443s | 3.347-3.447 | 86.1ms | 86.1ms | process per task | 3.13.5 |
 | kestra_process | 2.0.2 | 3.473s | 3.405-3.609 | 86.8ms | 86.8ms | process per task | 3.12.3 |
 | airflow_tuned | 3.3.1 | 9.106s | 8.844-9.988 | 227.6ms | 227.6ms | process per task | 3.13.14 |
@@ -119,11 +119,11 @@ abbreviated.
 | prefect | 3.8.6 | 2.997s | 2.965-3.024 | 299.7ms | 16.3ms | in the flow process | 3.12.14 |
 | temporal | 1.29.7 | 3.468s | 3.455-3.491 | 346.8ms | 11.8ms | in the worker process | 3.11.16 |
 | hatchet | v0.107.0 | 3.518s | 3.510-3.534 | 351.8ms | 35.8ms | in the worker process | 3.12.14 |
-| windmill_nsjail_tuned | 1.811.1 | 3.689s | 3.681-3.691 | 368.9ms | 56.9ms | nsjail sandbox per task (EE) | 3.13.5 |
+| windmill_nsjail_tuned | 1.811.1 | 3.689s | 3.681-3.691 | 368.9ms | 56.9ms | nsjail sandbox per task | 3.13.5 |
 | windmill_dedicated | 1.811.1 EE | 3.857s | 3.844-3.900 | 385.7ms | 31.8ms | warm process, one script | 3.13.5 |
 | kestra_process_tuned | 2.0.2 | 3.932s | 3.904-3.995 | 393.2ms | 47.2ms | process per task | 3.12.3 |
 | kestra_process | 2.0.2 | 4.006s | 3.971-4.156 | 400.6ms | 89.6ms | process per task | 3.12.3 |
-| windmill_nsjail | 1.811.1 | 4.106s | 4.092-4.117 | 410.6ms | 98.6ms | nsjail sandbox per task (EE) | 3.13.5 |
+| windmill_nsjail | 1.811.1 | 4.106s | 4.092-4.117 | 410.6ms | 98.6ms | nsjail sandbox per task | 3.13.5 |
 | windmill_tuned | 1.811.1 | 4.133s | 4.109-4.151 | 413.3ms | 59.4ms | process per task | 3.13.5 |
 | windmill_script | 1.811.1 EE | 4.16s | 4.145-4.180 | 416.0ms | 62.1ms | process per task | 3.13.5 |
 | windmill | 1.811.1 | 4.544s | 4.523-4.562 | 454.4ms | 100.5ms | process per task | 3.13.5 |
@@ -171,8 +171,10 @@ Measured on the same box, against that box's control, sandboxing costs Windmill 
 task (3.319s -> 3.388s) and costs Kestra ~545ms per task (Process 3.527s -> Docker 25.314s):
 almost all of Kestra's default number is starting and tearing down a container.
 
-nsjail is an Enterprise feature for production use. These rows ran on the CE 1.811.1 image,
-which allows it for testing and logs that it does; the sandboxing code path is the same.
+nsjail is part of CE; these rows ran on the CE 1.811.1 image. That version still prints a
+legacy startup warning calling nsjail an enterprise feature "allowed to be used for testing
+purposes". The warning never gated anything and was removed in v1.849.0
+([windmill#12003](https://github.com/windmill-labs/windmill/pull/12003)).
 Each `windmill_nsjail*` file carries an `isolation` field, a probe job run on the same worker
 after the reps, showing the job saw a filesystem root of 8 entries (`bin dev etc lib lib64
 proc tmp usr`) instead of the image's 24.
