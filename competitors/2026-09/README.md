@@ -54,7 +54,7 @@ bundled example DAGs the official compose ships keep the dag-processor busy (see
 
 | engine | version | image / package | task runtime |
 |---|---|---|---|
-| Windmill | 1.811.1 (CE and EE) | `ghcr.io/windmill-labs/windmill:1.811.1`, Postgres 18 | CPython 3.12.13, uv-managed, `instance_python_version=3.12` |
+| Windmill | 1.811.1 (CE and EE) | `ghcr.io/windmill-labs/windmill:1.811.1`, Postgres 18 | CPython 3.12.13, uv-managed (1.811.1's default job interpreter) |
 | Hatchet | v0.107.0 | `ghcr.io/hatchet-dev/hatchet/hatchet-lite@sha256:db8fb8e009a5c892859e52e4aa50b17aa11ab1dd23801cd320492f2942db30d7`, Postgres 15.6, `hatchet-sdk` 1.40.1 | CPython 3.12.14, `python:3.12-slim` worker image |
 | Temporal | 1.29.7 | `temporalio/auto-setup:1.29.7`, Postgres 16, admin-tools 1.29.1, UI 2.34.0, `temporalio` SDK 1.33.0 | CPython 3.11.16, host Python |
 | Prefect | 3.8.6 | `prefecthq/prefect:3.8.6-python3.12`, Postgres 16 | CPython 3.12.14, in the client container |
@@ -91,8 +91,9 @@ Two things changed:
     image's CPython 3.13.5. Windmill steps do not run on that: they run on the uv-managed
     CPython picked by the instance's python version setting, 3.12.13 here, about 9% faster on
     `fibo(33)`. The re-run measures the interpreter inside a job on the benchmark worker
-    (`wm_bench.py --probe-interpreter`) and pins `instance_python_version` to 3.12, which is
-    what 1.811.1 uses when it is unset; new instances default to 3.13 since 1.832.0.
+    (`wm_bench.py --probe-interpreter`), which confirms 3.12.13 for every row: that is what
+    1.811.1 uses when `instance_python_version` is unset. Since 1.832.0 new instances are
+    pinned to 3.13 at creation, so pin the setting when comparing versions.
   - Its step script defined `fibo` inside `main()`, where it recurses through a closure cell:
     0.318s for `fibo(33)` against 0.271s for the module-level `fibo` that the interpreter
     probe and every other engine's harness use. Those ~47ms per task were Windmill computing
@@ -115,12 +116,12 @@ abbreviated.
 | engine | version | median total | spread | per task | overhead/task | a task is | python |
 |---|---|---|---:|---:|---:|---|---|
 | prefect | 3.8.6 | 0.137s | 0.125-0.141 | 3.4ms | 3.4ms | in the flow process | 3.12.14 |
-| windmill_dedicated | 1.811.1 EE | 0.393s | 0.375-0.415 | 9.8ms | 9.8ms | warm process, one script | 3.13.5 |
+| windmill_dedicated | 1.811.1 EE | 0.376s | 0.353-0.414 | 9.4ms | 9.4ms | warm process, one script | 3.12.13 |
 | temporal_tuned | 1.29.7 | 0.76s | 0.749-0.773 | 19.0ms | 19.0ms | in the worker process | 3.11.16 |
 | hatchet | v0.107.0 | 1.237s | 1.113-1.339 | 30.9ms | 30.9ms | in the worker process | 3.12.14 |
 | windmill_tuned | 1.811.1 | 1.354s | 1.345-1.359 | 33.9ms | 33.9ms | process per task | 3.12.13 |
+| windmill_script | 1.811.1 EE | 1.486s | 1.468-1.517 | 37.2ms | 37.2ms | process per task | 3.12.13 |
 | windmill_nsjail_tuned | 1.811.1 | 1.502s | 1.455-1.513 | 37.5ms | 37.5ms | nsjail sandbox per task | 3.12.13 |
-| windmill_script | 1.811.1 EE | 1.504s | 1.428-1.535 | 37.6ms | 37.6ms | process per task | 3.13.5 |
 | kestra_process_tuned | 2.0.2 | 2.381s | 2.295-2.424 | 59.5ms | 59.5ms | process per task | 3.12.3 |
 | temporal | 1.29.7 | 2.995s | 2.994-2.996 | 74.9ms | 74.9ms | in the worker process | 3.11.16 |
 | windmill | 1.811.1 | 3.156s | 3.152-3.183 | 78.9ms | 78.9ms | process per task | 3.12.13 |
@@ -135,17 +136,17 @@ abbreviated.
 
 | engine | version | median total | spread | per task | overhead/task | a task is | python |
 |---|---|---|---:|---:|---:|---|---|
+| windmill_dedicated | 1.811.1 EE | 2.962s | 2.951-2.967 | 296.2ms | 8.2ms | warm process, one script | 3.12.13 |
 | prefect | 3.8.6 | 2.997s | 2.965-3.024 | 299.7ms | 16.3ms | in the flow process | 3.12.14 |
 | windmill_tuned | 1.811.1 | 3.185s | 3.061-3.472 | 318.5ms | 41.6ms | process per task | 3.12.13 |
 | windmill_nsjail_tuned | 1.811.1 | 3.193s | 3.182-3.221 | 319.3ms | 43.4ms | nsjail sandbox per task | 3.12.13 |
+| windmill_script | 1.811.1 EE | 3.281s | 3.203-3.410 | 328.1ms | 40.1ms | process per task | 3.12.13 |
 | temporal | 1.29.7 | 3.468s | 3.455-3.491 | 346.8ms | 11.8ms | in the worker process | 3.11.16 |
 | windmill | 1.811.1 | 3.494s | 3.471-3.509 | 349.4ms | 78.3ms | process per task | 3.12.13 |
 | hatchet | v0.107.0 | 3.518s | 3.510-3.534 | 351.8ms | 35.8ms | in the worker process | 3.12.14 |
 | windmill_nsjail | 1.811.1 | 3.585s | 3.569-3.598 | 358.5ms | 83.1ms | nsjail sandbox per task | 3.12.13 |
-| windmill_dedicated | 1.811.1 EE | 3.857s | 3.844-3.900 | 385.7ms | 31.8ms | warm process, one script | 3.13.5 |
 | kestra_process_tuned | 2.0.2 | 3.932s | 3.904-3.995 | 393.2ms | 47.2ms | process per task | 3.12.3 |
 | kestra_process | 2.0.2 | 4.006s | 3.971-4.156 | 400.6ms | 89.6ms | process per task | 3.12.3 |
-| windmill_script | 1.811.1 EE | 4.16s | 4.145-4.180 | 416.0ms | 62.1ms | process per task | 3.13.5 |
 | airflow_tuned | 3.3.1 | 6.325s | 5.954-7.009 | 632.5ms | 246.6ms | process per task | 3.13.14 |
 | kestra_tuned | 2.0.2 | 9.514s | 9.328-9.850 | 951.4ms | 586.4ms | container per task | 3.13.18 |
 | kestra | 2.0.2 | 10.104s | 10.025-10.303 | 1010.4ms | 659.4ms | container per task | 3.13.15 |
@@ -259,7 +260,9 @@ process to one deployed script, so the flow has to call a script by path rather 
 code - that is a second change on top of "dedicated". `windmill_script` is the control: the
 same flow, the same deployed script, run on the normal worker. The only difference between
 the two rows is which worker group executes the steps, which is what isolates the dedicated
-worker's effect (37.6ms -> 9.8ms per task).
+worker's effect (37.2ms -> 9.4ms per task on `fibonacci_40_10`, 40.1ms -> 8.2ms of overhead
+per task on `fibonacci_10_33`; the latter carries ~+/-8ms from the compute correction, see
+the files' notes).
 
 ## How timings are extracted
 
@@ -363,16 +366,19 @@ python3 wm_dedicated_bench.py --steps 40 --fib 10 --mode control   --out ../resu
 times `fibo` inside a python3 job on the benchmark worker and records it as `interpreter`,
 and `--probe-isolation` records the sandbox a job sees. Do not measure the interpreter with
 `docker exec python3` in the worker container: that is the image's CPython, not the
-uv-managed one jobs run on (see [Results](#results)). Pin the job interpreter on a fresh
-instance before running:
+uv-managed one jobs run on (see [Results](#results)). To pin the job interpreter on a fresh
+instance (needed from 1.832.0 on, where new instances start on 3.13), with an instance-wide
+superadmin token:
 
 ```bash
 curl -X POST localhost/api/settings/global/instance_python_version \
   -H "Authorization: Bearer $WM_TOKEN" -H content-type:application/json -d '{"value":"3.12"}'
 ```
 
-On 1.832.0 and later, tokens are created with no workspace rights unless asked for: create
-the benchmark token with `{"workspace_id":"admins","admin":true,"super_admin":true}`.
+Create the benchmark token with `{"label":"bench","admin":true,"super_admin":true}` and no
+`workspace_id`: from 1.832.0 on, tokens carry no admin rights unless asked for, and a token
+bound to a workspace is refused on instance endpoints such as the one above and the worker
+group config `wm_dedicated_bench.py` writes.
 
 ### Hatchet
 
