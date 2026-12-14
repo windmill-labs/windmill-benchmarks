@@ -85,15 +85,21 @@ Two things changed:
 - Four rows were added: `kestra_tuned` and `kestra_process_tuned` (2026-12-08) and
   `windmill_nsjail` and `windmill_nsjail_tuned`.
 - **Every Windmill row was re-run on 2026-12-14**, on one fresh m7i.xlarge with the same
-  1.811.1 image, because the September Windmill rows used the wrong interpreter to correct
-  `fibonacci_10_33`. Their `interpreter` came from `docker exec python3` in the worker
-  container, which is the image's CPython 3.13.5. Windmill steps do not run on that: they run
-  on the uv-managed CPython picked by the instance's python version setting, 3.12.13 here,
-  about 9% faster on `fibo(33)`. Subtracting the slower interpreter's compute understated
-  Windmill's `fibonacci_10_33` overhead by ~30ms per task. The re-run measures the interpreter
-  inside a job on the benchmark worker (`wm_bench.py --probe-interpreter`) and pins
-  `instance_python_version` to 3.12, which is what 1.811.1 uses when it is unset; new
-  instances default to 3.13 since 1.832.0. The September files are in git history.
+  1.811.1 image, because the September Windmill harness had two errors that both distorted
+  `fibonacci_10_33`, in opposite directions:
+  - Its `interpreter` came from `docker exec python3` in the worker container, which is the
+    image's CPython 3.13.5. Windmill steps do not run on that: they run on the uv-managed
+    CPython picked by the instance's python version setting, 3.12.13 here, about 9% faster on
+    `fibo(33)`. The re-run measures the interpreter inside a job on the benchmark worker
+    (`wm_bench.py --probe-interpreter`) and pins `instance_python_version` to 3.12, which is
+    what 1.811.1 uses when it is unset; new instances default to 3.13 since 1.832.0.
+  - Its step script defined `fibo` inside `main()`, where it recurses through a closure cell:
+    0.318s for `fibo(33)` against 0.271s for the module-level `fibo` that the interpreter
+    probe and every other engine's harness use. Those ~47ms per task were Windmill computing
+    more, not orchestrating more. The script now uses a module-level `fibo`.
+
+  `fibonacci_40_10` is barely affected by either (compute is microseconds). The September
+  files are in git history.
 
 The Kestra rows from 2026-12-08 ran on their own fresh box, so it also re-ran Kestra's stock
 config on `fibonacci_40_10` as a control ([`controls/`](controls)): Docker 25.31s against the
@@ -112,13 +118,13 @@ abbreviated.
 | windmill_dedicated | 1.811.1 EE | 0.393s | 0.375-0.415 | 9.8ms | 9.8ms | warm process, one script | 3.13.5 |
 | temporal_tuned | 1.29.7 | 0.76s | 0.749-0.773 | 19.0ms | 19.0ms | in the worker process | 3.11.16 |
 | hatchet | v0.107.0 | 1.237s | 1.113-1.339 | 30.9ms | 30.9ms | in the worker process | 3.12.14 |
-| windmill_tuned | 1.811.1 | 1.347s | 1.343-1.359 | 33.7ms | 33.7ms | process per task | 3.12.13 |
-| windmill_nsjail_tuned | 1.811.1 | 1.418s | 1.412-1.431 | 35.4ms | 35.4ms | nsjail sandbox per task | 3.12.13 |
+| windmill_tuned | 1.811.1 | 1.354s | 1.345-1.359 | 33.9ms | 33.9ms | process per task | 3.12.13 |
+| windmill_nsjail_tuned | 1.811.1 | 1.502s | 1.455-1.513 | 37.5ms | 37.5ms | nsjail sandbox per task | 3.12.13 |
 | windmill_script | 1.811.1 EE | 1.504s | 1.428-1.535 | 37.6ms | 37.6ms | process per task | 3.13.5 |
 | kestra_process_tuned | 2.0.2 | 2.381s | 2.295-2.424 | 59.5ms | 59.5ms | process per task | 3.12.3 |
 | temporal | 1.29.7 | 2.995s | 2.994-2.996 | 74.9ms | 74.9ms | in the worker process | 3.11.16 |
-| windmill | 1.811.1 | 3.201s | 3.182-3.212 | 80.0ms | 80.0ms | process per task | 3.12.13 |
-| windmill_nsjail | 1.811.1 | 3.226s | 3.152-3.250 | 80.7ms | 80.7ms | nsjail sandbox per task | 3.12.13 |
+| windmill | 1.811.1 | 3.156s | 3.152-3.183 | 78.9ms | 78.9ms | process per task | 3.12.13 |
+| windmill_nsjail | 1.811.1 | 3.28s | 3.186-3.302 | 82.0ms | 82.0ms | nsjail sandbox per task | 3.12.13 |
 | kestra_process | 2.0.2 | 3.473s | 3.405-3.609 | 86.8ms | 86.8ms | process per task | 3.12.3 |
 | airflow_tuned | 3.3.1 | 9.106s | 8.844-9.988 | 227.6ms | 227.6ms | process per task | 3.13.14 |
 | kestra_tuned | 2.0.2 | 23.71s | 22.763-24.406 | 592.8ms | 592.8ms | container per task | 3.13.18 |
@@ -130,14 +136,14 @@ abbreviated.
 | engine | version | median total | spread | per task | overhead/task | a task is | python |
 |---|---|---|---:|---:|---:|---|---|
 | prefect | 3.8.6 | 2.997s | 2.965-3.024 | 299.7ms | 16.3ms | in the flow process | 3.12.14 |
+| windmill_tuned | 1.811.1 | 3.185s | 3.061-3.472 | 318.5ms | 41.6ms | process per task | 3.12.13 |
+| windmill_nsjail_tuned | 1.811.1 | 3.193s | 3.182-3.221 | 319.3ms | 43.4ms | nsjail sandbox per task | 3.12.13 |
 | temporal | 1.29.7 | 3.468s | 3.455-3.491 | 346.8ms | 11.8ms | in the worker process | 3.11.16 |
-| windmill_tuned | 1.811.1 | 3.484s | 3.474-3.512 | 348.4ms | 79.0ms | process per task | 3.12.13 |
-| windmill_nsjail_tuned | 1.811.1 | 3.513s | 3.502-3.547 | 351.3ms | 80.2ms | nsjail sandbox per task | 3.12.13 |
+| windmill | 1.811.1 | 3.494s | 3.471-3.509 | 349.4ms | 78.3ms | process per task | 3.12.13 |
 | hatchet | v0.107.0 | 3.518s | 3.510-3.534 | 351.8ms | 35.8ms | in the worker process | 3.12.14 |
+| windmill_nsjail | 1.811.1 | 3.585s | 3.569-3.598 | 358.5ms | 83.1ms | nsjail sandbox per task | 3.12.13 |
 | windmill_dedicated | 1.811.1 EE | 3.857s | 3.844-3.900 | 385.7ms | 31.8ms | warm process, one script | 3.13.5 |
-| windmill_nsjail | 1.811.1 | 3.929s | 3.916-3.976 | 392.9ms | 117.3ms | nsjail sandbox per task | 3.12.13 |
 | kestra_process_tuned | 2.0.2 | 3.932s | 3.904-3.995 | 393.2ms | 47.2ms | process per task | 3.12.3 |
-| windmill | 1.811.1 | 3.967s | 3.960-3.987 | 396.7ms | 115.6ms | process per task | 3.12.13 |
 | kestra_process | 2.0.2 | 4.006s | 3.971-4.156 | 400.6ms | 89.6ms | process per task | 3.12.3 |
 | windmill_script | 1.811.1 EE | 4.16s | 4.145-4.180 | 416.0ms | 62.1ms | process per task | 3.13.5 |
 | airflow_tuned | 3.3.1 | 6.325s | 5.954-7.009 | 632.5ms | 246.6ms | process per task | 3.13.14 |
@@ -175,28 +181,34 @@ comparisons are row pairs in the same tier:
 
 | tier, `fibonacci_40_10` | Kestra | Windmill |
 |---|---|---|
-| sandbox, default poll | 27.008s | 3.226s |
-| sandbox, tuned poll | 23.710s | 1.418s |
-| process, default poll | 3.473s | 3.201s |
-| process, tuned poll | 2.381s | 1.347s |
+| sandbox, default poll | 27.008s | 3.280s |
+| sandbox, tuned poll | 23.710s | 1.502s |
+| process, default poll | 3.473s | 3.156s |
+| process, tuned poll | 2.381s | 1.354s |
 
 and on `fibonacci_10_33`, overhead per task above measured compute:
 
 | tier, `fibonacci_10_33` | Kestra | Windmill |
 |---|---|---|
-| sandbox, default poll | 659.4ms | 117.3ms |
-| sandbox, tuned poll | 586.4ms | 80.2ms |
-| process, default poll | 89.6ms | 115.6ms |
-| process, tuned poll | 47.2ms | 79.0ms |
+| sandbox, default poll | 659.4ms | 83.1ms |
+| sandbox, tuned poll | 586.4ms | 43.4ms |
+| process, default poll | 89.6ms | 78.3ms |
+| process, tuned poll | 47.2ms | 41.6ms |
 
-Measured on one box each, sandboxing costs Windmill under 1ms per task (3.201s -> 3.226s,
-1.347s -> 1.418s) and costs Kestra ~545ms per task (Process 3.527s -> Docker 25.314s):
-almost all of Kestra's default number is starting and tearing down a container.
+Measured on one box each, sandboxing costs Windmill 1-4ms per task (3.156s -> 3.280s,
+1.354s -> 1.502s; an earlier run on the same box measured under 1ms) and costs Kestra ~545ms
+per task (Process 3.527s -> Docker 25.314s): almost all of Kestra's default number is
+starting and tearing down a container.
 
-In the process tier Windmill is ahead on light tasks and behind on long ones: its overhead
-per task grows from ~34ms on `fibo(10)` to ~79ms on `fibo(33)` (tuned), while Kestra's
-Process runner stays at ~47-60ms. Something in Windmill's per-job cost scales with how long
-the job runs; this benchmark shows it but does not explain it.
+Kestra's Process runner does not keep a warm process: in 2.0.2,
+`io.kestra.plugin.core.runner.Process.run` builds a new `java.lang.ProcessBuilder` and
+`start()`s it for every task run, as Windmill's default worker does. The difference between
+the two in the process tier is where the time goes, per task on `fibonacci_40_10`, tuned:
+
+| | pickup (created -> started) | in task (started -> completed) | to next task (completed -> created) |
+|---|---:|---:|---:|
+| Kestra, Process runner | 8.5ms | 37.0ms | 13.0ms |
+| Windmill | 3.0ms | 24.0ms | 7.0ms |
 
 nsjail is part of CE; these rows ran on the CE 1.811.1 image. That version still prints a
 legacy startup warning calling nsjail an enterprise feature "allowed to be used for testing
@@ -218,8 +230,8 @@ differs from its default row by exactly one knob:
 | `temporal_tuned` | `history.transferProcessorMaxPollRPS` | `20` | `1000` | 2.995s -> 0.760s on the 40-task workload |
 | `kestra_tuned` | `kestra.jdbc.queues.min-poll-interval` | `25ms` | `5ms` | 27.0s -> 23.7s (same-box control: 25.3s -> 23.7s) |
 | `kestra_process_tuned` | same, on the Process runner | `25ms` | `5ms` | 3.47s -> 2.38s (same-box control: 3.53s -> 2.38s) |
-| `windmill_tuned` | `SLEEP_QUEUE` | `50` (ms between queue polls) | `5` | 3.201s -> 1.347s |
-| `windmill_nsjail_tuned` | same, with nsjail | `50` | `5` | 3.226s -> 1.418s |
+| `windmill_tuned` | `SLEEP_QUEUE` | `50` (ms between queue polls) | `5` | 3.156s -> 1.354s |
+| `windmill_nsjail_tuned` | same, with nsjail | `50` | `5` | 3.280s -> 1.502s |
 
 `kestra_process` used to be in this table. It is not a knob: it changes what a task runs in
 (see [Isolation tiers](#isolation-tiers)), and Kestra pointed that out in #7, along with

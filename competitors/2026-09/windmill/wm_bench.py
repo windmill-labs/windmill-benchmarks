@@ -24,9 +24,14 @@ TOKEN = os.environ.get("WM_TOKEN") or open(
 ).read().strip()
 DB_CONTAINER = "windmill-db-1"
 
-SCRIPT = """def main(n: int = 10):
-    def fibo(x: int) -> int:
-        return x if x <= 1 else fibo(x - 1) + fibo(x - 2)
+# fibo is module-level, as in every other engine's harness. Defined inside main()
+# it recurses through a closure cell, which costs ~17% more on fibo(33) (0.318s
+# vs 0.271s on CPython 3.12.13) and was counted as Windmill overhead before.
+SCRIPT = """def fibo(x: int) -> int:
+    return x if x <= 1 else fibo(x - 1) + fibo(x - 2)
+
+
+def main(n: int = 10):
     return fibo(n)
 """
 
