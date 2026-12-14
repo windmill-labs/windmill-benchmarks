@@ -54,7 +54,7 @@ bundled example DAGs the official compose ships keep the dag-processor busy (see
 
 | engine | version | image / package | task runtime |
 |---|---|---|---|
-| Windmill | 1.811.1 (CE and EE) | `ghcr.io/windmill-labs/windmill:1.811.1`, Postgres 18 | CPython 3.13.5, in the worker container |
+| Windmill | 1.811.1 (CE and EE) | `ghcr.io/windmill-labs/windmill:1.811.1`, Postgres 18 | CPython 3.12.13, uv-managed, `instance_python_version=3.12` |
 | Hatchet | v0.107.0 | `ghcr.io/hatchet-dev/hatchet/hatchet-lite@sha256:db8fb8e009a5c892859e52e4aa50b17aa11ab1dd23801cd320492f2942db30d7`, Postgres 15.6, `hatchet-sdk` 1.40.1 | CPython 3.12.14, `python:3.12-slim` worker image |
 | Temporal | 1.29.7 | `temporalio/auto-setup:1.29.7`, Postgres 16, admin-tools 1.29.1, UI 2.34.0, `temporalio` SDK 1.33.0 | CPython 3.11.16, host Python |
 | Prefect | 3.8.6 | `prefecthq/prefect:3.8.6-python3.12`, Postgres 16 | CPython 3.12.14, in the client container |
@@ -79,14 +79,27 @@ count. `overhead/task` subtracts the measured `fibo(33)` compute for `fibonacci_
 `_tuned`, `_process`, `_nsjail`, `_dedicated` and `_script` are not default configurations - see
 [Isolation tiers](#isolation-tiers) and [Default vs tuned](#default-vs-tuned).
 
-Eight rows were added on 2026-12-08/14 after [#7](https://github.com/windmill-labs/windmill-benchmarks/issues/7):
-`kestra_tuned`, `kestra_process_tuned`, `windmill_nsjail` and `windmill_nsjail_tuned`, both workloads.
-They ran on fresh m7i.xlarge boxes with the same versions, not the 2026-09-15 boxes, so each
-box also re-ran its engine's stock config on `fibonacci_40_10` as a control
-([`controls/`](controls)). The controls landed within 2-6% of the published rows (Windmill
-3.319s vs 3.443s, Kestra Docker 25.31s vs 27.01s, Kestra Process 3.527s vs 3.473s). The
-Windmill box ran `fibo(33)` ~12% faster than the September one, which `overhead/task`
-already corrects for; compare that column, not raw totals, on `fibonacci_10_33`.
+**Revised 2026-12-14, after [#7](https://github.com/windmill-labs/windmill-benchmarks/issues/7).**
+Two things changed:
+
+- Four rows were added: `kestra_tuned` and `kestra_process_tuned` (2026-12-08) and
+  `windmill_nsjail` and `windmill_nsjail_tuned`.
+- **Every Windmill row was re-run on 2026-12-14**, on one fresh m7i.xlarge with the same
+  1.811.1 image, because the September Windmill rows used the wrong interpreter to correct
+  `fibonacci_10_33`. Their `interpreter` came from `docker exec python3` in the worker
+  container, which is the image's CPython 3.13.5. Windmill steps do not run on that: they run
+  on the uv-managed CPython picked by the instance's python version setting, 3.12.13 here,
+  about 9% faster on `fibo(33)`. Subtracting the slower interpreter's compute understated
+  Windmill's `fibonacci_10_33` overhead by ~30ms per task. The re-run measures the interpreter
+  inside a job on the benchmark worker (`wm_bench.py --probe-interpreter`) and pins
+  `instance_python_version` to 3.12, which is what 1.811.1 uses when it is unset; new
+  instances default to 3.13 since 1.832.0. The September files are in git history.
+
+The Kestra rows from 2026-12-08 ran on their own fresh box, so it also re-ran Kestra's stock
+config on `fibonacci_40_10` as a control ([`controls/`](controls)): Docker 25.31s against the
+published 27.01s, Process 3.527s against 3.473s. Rows from different boxes are within a few
+percent of each other on the same config; compare `overhead/task`, not raw totals, on
+`fibonacci_10_33`.
 
 These tables are the output of `python3 aggregate.py`, with Hatchet's image digest
 abbreviated.
@@ -99,13 +112,13 @@ abbreviated.
 | windmill_dedicated | 1.811.1 EE | 0.393s | 0.375-0.415 | 9.8ms | 9.8ms | warm process, one script | 3.13.5 |
 | temporal_tuned | 1.29.7 | 0.76s | 0.749-0.773 | 19.0ms | 19.0ms | in the worker process | 3.11.16 |
 | hatchet | v0.107.0 | 1.237s | 1.113-1.339 | 30.9ms | 30.9ms | in the worker process | 3.12.14 |
+| windmill_tuned | 1.811.1 | 1.347s | 1.343-1.359 | 33.7ms | 33.7ms | process per task | 3.12.13 |
+| windmill_nsjail_tuned | 1.811.1 | 1.418s | 1.412-1.431 | 35.4ms | 35.4ms | nsjail sandbox per task | 3.12.13 |
 | windmill_script | 1.811.1 EE | 1.504s | 1.428-1.535 | 37.6ms | 37.6ms | process per task | 3.13.5 |
-| windmill_nsjail_tuned | 1.811.1 | 1.567s | 1.561-1.600 | 39.2ms | 39.2ms | nsjail sandbox per task | 3.13.5 |
-| windmill_tuned | 1.811.1 | 1.594s | 1.583-1.601 | 39.9ms | 39.9ms | process per task | 3.13.5 |
 | kestra_process_tuned | 2.0.2 | 2.381s | 2.295-2.424 | 59.5ms | 59.5ms | process per task | 3.12.3 |
 | temporal | 1.29.7 | 2.995s | 2.994-2.996 | 74.9ms | 74.9ms | in the worker process | 3.11.16 |
-| windmill_nsjail | 1.811.1 | 3.388s | 3.380-3.427 | 84.7ms | 84.7ms | nsjail sandbox per task | 3.13.5 |
-| windmill | 1.811.1 | 3.443s | 3.347-3.447 | 86.1ms | 86.1ms | process per task | 3.13.5 |
+| windmill | 1.811.1 | 3.201s | 3.182-3.212 | 80.0ms | 80.0ms | process per task | 3.12.13 |
+| windmill_nsjail | 1.811.1 | 3.226s | 3.152-3.250 | 80.7ms | 80.7ms | nsjail sandbox per task | 3.12.13 |
 | kestra_process | 2.0.2 | 3.473s | 3.405-3.609 | 86.8ms | 86.8ms | process per task | 3.12.3 |
 | airflow_tuned | 3.3.1 | 9.106s | 8.844-9.988 | 227.6ms | 227.6ms | process per task | 3.13.14 |
 | kestra_tuned | 2.0.2 | 23.71s | 22.763-24.406 | 592.8ms | 592.8ms | container per task | 3.13.18 |
@@ -118,15 +131,15 @@ abbreviated.
 |---|---|---|---:|---:|---:|---|---|
 | prefect | 3.8.6 | 2.997s | 2.965-3.024 | 299.7ms | 16.3ms | in the flow process | 3.12.14 |
 | temporal | 1.29.7 | 3.468s | 3.455-3.491 | 346.8ms | 11.8ms | in the worker process | 3.11.16 |
+| windmill_tuned | 1.811.1 | 3.484s | 3.474-3.512 | 348.4ms | 79.0ms | process per task | 3.12.13 |
+| windmill_nsjail_tuned | 1.811.1 | 3.513s | 3.502-3.547 | 351.3ms | 80.2ms | nsjail sandbox per task | 3.12.13 |
 | hatchet | v0.107.0 | 3.518s | 3.510-3.534 | 351.8ms | 35.8ms | in the worker process | 3.12.14 |
-| windmill_nsjail_tuned | 1.811.1 | 3.689s | 3.681-3.691 | 368.9ms | 56.9ms | nsjail sandbox per task | 3.13.5 |
 | windmill_dedicated | 1.811.1 EE | 3.857s | 3.844-3.900 | 385.7ms | 31.8ms | warm process, one script | 3.13.5 |
+| windmill_nsjail | 1.811.1 | 3.929s | 3.916-3.976 | 392.9ms | 117.3ms | nsjail sandbox per task | 3.12.13 |
 | kestra_process_tuned | 2.0.2 | 3.932s | 3.904-3.995 | 393.2ms | 47.2ms | process per task | 3.12.3 |
+| windmill | 1.811.1 | 3.967s | 3.960-3.987 | 396.7ms | 115.6ms | process per task | 3.12.13 |
 | kestra_process | 2.0.2 | 4.006s | 3.971-4.156 | 400.6ms | 89.6ms | process per task | 3.12.3 |
-| windmill_nsjail | 1.811.1 | 4.106s | 4.092-4.117 | 410.6ms | 98.6ms | nsjail sandbox per task | 3.13.5 |
-| windmill_tuned | 1.811.1 | 4.133s | 4.109-4.151 | 413.3ms | 59.4ms | process per task | 3.13.5 |
 | windmill_script | 1.811.1 EE | 4.16s | 4.145-4.180 | 416.0ms | 62.1ms | process per task | 3.13.5 |
-| windmill | 1.811.1 | 4.544s | 4.523-4.562 | 454.4ms | 100.5ms | process per task | 3.13.5 |
 | airflow_tuned | 3.3.1 | 6.325s | 5.954-7.009 | 632.5ms | 246.6ms | process per task | 3.13.14 |
 | kestra_tuned | 2.0.2 | 9.514s | 9.328-9.850 | 951.4ms | 586.4ms | container per task | 3.13.18 |
 | kestra | 2.0.2 | 10.104s | 10.025-10.303 | 1010.4ms | 659.4ms | container per task | 3.13.15 |
@@ -162,14 +175,28 @@ comparisons are row pairs in the same tier:
 
 | tier, `fibonacci_40_10` | Kestra | Windmill |
 |---|---|---|
-| sandbox, default poll | 27.008s | 3.388s |
-| sandbox, tuned poll | 23.710s | 1.567s |
-| process, default poll | 3.473s | 3.443s |
-| process, tuned poll | 2.381s | 1.594s |
+| sandbox, default poll | 27.008s | 3.226s |
+| sandbox, tuned poll | 23.710s | 1.418s |
+| process, default poll | 3.473s | 3.201s |
+| process, tuned poll | 2.381s | 1.347s |
 
-Measured on the same box, against that box's control, sandboxing costs Windmill ~1.7ms per
-task (3.319s -> 3.388s) and costs Kestra ~545ms per task (Process 3.527s -> Docker 25.314s):
+and on `fibonacci_10_33`, overhead per task above measured compute:
+
+| tier, `fibonacci_10_33` | Kestra | Windmill |
+|---|---|---|
+| sandbox, default poll | 659.4ms | 117.3ms |
+| sandbox, tuned poll | 586.4ms | 80.2ms |
+| process, default poll | 89.6ms | 115.6ms |
+| process, tuned poll | 47.2ms | 79.0ms |
+
+Measured on one box each, sandboxing costs Windmill under 1ms per task (3.201s -> 3.226s,
+1.347s -> 1.418s) and costs Kestra ~545ms per task (Process 3.527s -> Docker 25.314s):
 almost all of Kestra's default number is starting and tearing down a container.
+
+In the process tier Windmill is ahead on light tasks and behind on long ones: its overhead
+per task grows from ~34ms on `fibo(10)` to ~79ms on `fibo(33)` (tuned), while Kestra's
+Process runner stays at ~47-60ms. Something in Windmill's per-job cost scales with how long
+the job runs; this benchmark shows it but does not explain it.
 
 nsjail is part of CE; these rows ran on the CE 1.811.1 image. That version still prints a
 legacy startup warning calling nsjail an enterprise feature "allowed to be used for testing
@@ -191,8 +218,8 @@ differs from its default row by exactly one knob:
 | `temporal_tuned` | `history.transferProcessorMaxPollRPS` | `20` | `1000` | 2.995s -> 0.760s on the 40-task workload |
 | `kestra_tuned` | `kestra.jdbc.queues.min-poll-interval` | `25ms` | `5ms` | 27.0s -> 23.7s (same-box control: 25.3s -> 23.7s) |
 | `kestra_process_tuned` | same, on the Process runner | `25ms` | `5ms` | 3.47s -> 2.38s (same-box control: 3.53s -> 2.38s) |
-| `windmill_tuned` | `SLEEP_QUEUE` | `50` (ms between queue polls) | `5` | 3.443s -> 1.594s |
-| `windmill_nsjail_tuned` | same, with nsjail | `50` | `5` | 3.388s -> 1.567s |
+| `windmill_tuned` | `SLEEP_QUEUE` | `50` (ms between queue polls) | `5` | 3.201s -> 1.347s |
+| `windmill_nsjail_tuned` | same, with nsjail | `50` | `5` | 3.226s -> 1.418s |
 
 `kestra_process` used to be in this table. It is not a knob: it changes what a task runs in
 (see [Isolation tiers](#isolation-tiers)), and Kestra pointed that out in #7, along with
@@ -320,9 +347,20 @@ python3 wm_dedicated_bench.py --steps 40 --fib 10 --mode control   --out ../resu
 ```
 
 `wm_bench.py` emits `{steps, fib, runs, totals}`. The `engine` / `version` / `interpreter` /
-`notes` fields in `results/windmill_*.json` were added after the run; the `interpreter` figure
-comes from running the probe snippet with `docker exec` inside the worker container, which is
-where steps execute for every Windmill row.
+`notes` fields in `results/windmill_*.json` were added after the run; `--probe-interpreter`
+times `fibo` inside a python3 job on the benchmark worker and records it as `interpreter`,
+and `--probe-isolation` records the sandbox a job sees. Do not measure the interpreter with
+`docker exec python3` in the worker container: that is the image's CPython, not the
+uv-managed one jobs run on (see [Results](#results)). Pin the job interpreter on a fresh
+instance before running:
+
+```bash
+curl -X POST localhost/api/settings/global/instance_python_version \
+  -H "Authorization: Bearer $WM_TOKEN" -H content-type:application/json -d '{"value":"3.12"}'
+```
+
+On 1.832.0 and later, tokens are created with no workspace rights unless asked for: create
+the benchmark token with `{"workspace_id":"admins","admin":true,"super_admin":true}`.
 
 ### Hatchet
 
@@ -478,8 +516,8 @@ These are all worth measuring. They are a different benchmark.
 - Hatchet's number is the settled state; see the Hatchet section above.
 - Temporal's server is 1.29.7, the newest reachable through the official compose path.
 - Kestra's `latest` tag resolved to 2.0.2 on the run date. Pin `v2.0.2` to reproduce.
-- The eight 2026-12 rows ran on different boxes of the same type; see [Results](#results)
-  for the same-box controls.
+- The Windmill rows (2026-12-14) and the `kestra_tuned` rows (2026-12-08) ran on different
+  boxes from the September rows; see [Results](#results) for the Kestra same-box controls.
 - The interpreter differs per engine and is recorded per file. Compare `overhead/task` on
   `fibonacci_10_33`, not raw totals, across engines on different CPython builds.
 - **The JS and Go rows on windmill.dev are still the 2025 t2.medium run.** This refresh is
@@ -492,6 +530,6 @@ README.md          this file
 aggregate.py       results/*.json -> the two tables above, and the docs-site data shape
 validate.py        invariant checks over results/*.json
 results/           32 raw files: 31 runs (engine x workload x config) + one interpreter probe
-controls/          same-box controls for the 2026-12 rows (not in the tables)
+controls/          same-box Kestra controls for the 2026-12-08 rows (not in the tables)
 <engine>/          compose file(s), workflow definition, runner and extractor
 ```
