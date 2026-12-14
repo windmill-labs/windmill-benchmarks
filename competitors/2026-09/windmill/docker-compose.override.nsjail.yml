@@ -1,0 +1,29 @@
+# nsjail configuration (the `windmill_nsjail` rows in results/).
+# Identical to docker-compose.override.yml except DISABLE_NSJAIL=false (the worker
+# default is true, i.e. nsjail off): every job
+# runs inside an nsjail sandbox (mount, PID, network, user namespaces + seccomp).
+# This is the isolation tier to compare with Kestra's default Docker runner.
+# The base compose already sets privileged: true on windmill_worker, which nsjail needs.
+# (ENABLE_NSJAIL in the base compose belongs to windmill_extra, the debugger, not the worker.)
+services:
+  windmill_worker:
+    deploy:
+      replicas: 1
+    environment:
+      - DATABASE_URL=${DATABASE_URL}
+      - MODE=worker
+      - WORKER_GROUP=default
+      - FAVOR_UNSHARE_PID=true
+      - DISABLE_NSJAIL=false
+  windmill_worker_native:
+    deploy:
+      replicas: 0
+  windmill_indexer:
+    deploy:
+      replicas: 0
+  windmill_extra:
+    deploy:
+      replicas: 0
+  db:
+    ports:
+      - "5432:5432"

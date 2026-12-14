@@ -24,9 +24,14 @@ TOKEN = os.environ.get("WM_TOKEN") or open(
 ).read().strip()
 DB_CONTAINER = "windmill-db-1"
 
-SCRIPT = """def main(n: int = 10):
-    def fibo(x: int) -> int:
-        return x if x <= 1 else fibo(x - 1) + fibo(x - 2)
+# fibo is module-level, as in every other engine's harness. Defined inside main()
+# it recurses through a closure cell, which costs ~17% more on fibo(33) (0.318s
+# vs 0.271s on CPython 3.12.13) and was counted as Windmill overhead before.
+SCRIPT = """def fibo(x: int) -> int:
+    return x if x <= 1 else fibo(x - 1) + fibo(x - 2)
+
+
+def main(n: int = 10):
     return fibo(n)
 """
 
@@ -115,6 +120,63 @@ def step_timings(flow_job_id):
     }
 
 
+PROBE = """import os
+def main():
+    # nsjail only bind-mounts what the job needs, so root_entries and mounts are
+    # what tell a sandboxed job from a bare subprocess (8 vs 24 root entries on
+    # 1.811.1). uid and worker_binary_visible do not: uid 0 is root mapped inside
+    # a user namespace in both modes, and /usr (holding the binary) is mounted.
+    return {
+        "uid": os.getuid(),
+        "worker_binary_visible": os.path.exists("/usr/src/app/windmill"),
+        "root_entries": sorted(os.listdir("/")),
+        "mounts": sum(1 for _ in open("/proc/self/mountinfo")),
+    }
+"""
+
+
+INTERP = """import sys, time
+def fibo(n):
+    return n if n <= 1 else fibo(n - 1) + fibo(n - 2)
+def main():
+    fibo(25)
+    r = []
+    for _ in range(3):
+        t = time.perf_counter(); fibo(33); r.append(round(time.perf_counter() - t, 4))
+    t = time.perf_counter(); fibo(10); f10 = round(time.perf_counter() - t, 6)
+    return {"version": sys.version, "executable": sys.executable, "fibo33_s": r, "fibo10_s": f10}
+"""
+
+
+def run_preview(content):
+    job_id = api("POST", f"/api/w/{WS}/jobs/run/preview",
+                 {"content": content, "language": "python3", "args": {}}, raw=True).strip().strip('"')
+    for _ in range(240):
+        job = api("GET", f"/api/w/{WS}/jobs_u/get/{job_id}")
+        if job.get("type") == "CompletedJob":
+            if not job.get("success", False):
+                raise RuntimeError(f"probe job {job_id} failed: {json.dumps(job.get('result'))[:300]}")
+            return job.get("result")
+        time.sleep(0.5)
+    raise TimeoutError("probe job did not finish")
+
+
+def interpreter_probe():
+    """fibo(33) timed inside a job on the worker, i.e. on the interpreter steps actually run on.
+
+    `docker exec python3` in the worker container is NOT that interpreter: jobs run on the
+    uv-managed CPython selected by the instance's python version setting.
+    """
+    res = run_preview(INTERP)
+    res["measured_in"] = "a python3 job on the benchmark worker (the interpreter flow steps run on)"
+    return res
+
+
+def isolation_probe():
+    """Run one probe script on the same worker, to record whether jobs are sandboxed."""
+    return run_preview(PROBE)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--steps", type=int, required=True)
@@ -122,7 +184,25 @@ def main():
     ap.add_argument("--reps", type=int, default=1)
     ap.add_argument("--warmup", type=int, default=1)
     ap.add_argument("--out", default="")
+    ap.add_argument("--probe-isolation", action="store_true",
+                    help="record the isolation probe's result under 'isolation' in the output")
+    ap.add_argument("--probe-interpreter", action="store_true",
+                    help="record fibo timings measured inside a job under 'interpreter' in the output")
+    ap.add_argument("--probe-only", action="store_true",
+                    help="run only the requested probes, no flow")
     args = ap.parse_args()
+
+    if args.probe_only:
+        result = {}
+        if args.probe_interpreter:
+            result["interpreter"] = interpreter_probe()
+        if args.probe_isolation:
+            result["isolation"] = isolation_probe()
+        text = json.dumps(result, indent=2)
+        if args.out:
+            open(args.out, "w").write(text)
+        print(text)
+        return
 
     path = f"u/admin/bench_{args.steps}_{args.fib}"
     make_flow(path, args.steps, args.fib)
@@ -139,6 +219,10 @@ def main():
 
     result = {"steps": args.steps, "fib": args.fib, "runs": runs,
               "totals": [round(max(r["completed_at"]), 3) for r in runs]}
+    if args.probe_isolation:
+        result["isolation"] = isolation_probe()
+    if args.probe_interpreter:
+        result["interpreter"] = interpreter_probe()
     text = json.dumps(result, indent=2)
     if args.out:
         open(args.out, "w").write(text)
