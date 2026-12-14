@@ -15,7 +15,7 @@ two scripts turn those files into the tables below. If you follow this README yo
 these numbers, or find out exactly where you diverge.
 
 ```
-python3 validate.py     # invariant checks on all 23 run files
+python3 validate.py     # invariant checks on all 31 run files
 python3 aggregate.py    # prints the two results tables below
 ```
 
@@ -76,7 +76,17 @@ reported as overhead *above measured compute* rather than as a raw total.
 Median of 5 measured runs, after one discarded warmup. `per task` is median total / task
 count. `overhead/task` subtracts the measured `fibo(33)` compute for `fibonacci_10_33`; on
 `fibonacci_40_10` compute is ~8 microseconds so the two columns coincide. Rows marked
-`_tuned`, `_process`, `_dedicated` and `_script` are not default configurations - see below.
+`_tuned`, `_process`, `_nsjail`, `_dedicated` and `_script` are not default configurations - see
+[Isolation tiers](#isolation-tiers) and [Default vs tuned](#default-vs-tuned).
+
+Eight rows were added on 2026-12-08/14 after [#7](https://github.com/windmill-labs/windmill-benchmarks/issues/7):
+`kestra_tuned`, `kestra_process_tuned`, `windmill_nsjail` and `windmill_nsjail_tuned`, both workloads.
+They ran on fresh m7i.xlarge boxes with the same versions, not the 2026-09-15 boxes, so each
+box also re-ran its engine's stock config on `fibonacci_40_10` as a control
+([`controls/`](controls)). The controls landed within 2-6% of the published rows (Windmill
+3.319s vs 3.443s, Kestra Docker 25.31s vs 27.01s, Kestra Process 3.527s vs 3.473s). The
+Windmill box ran `fibo(33)` ~12% faster than the September one, which `overhead/task`
+already corrects for; compare that column, not raw totals, on `fibonacci_10_33`.
 
 These tables are the output of `python3 aggregate.py`, with Hatchet's image digest
 abbreviated.
@@ -90,11 +100,15 @@ abbreviated.
 | temporal_tuned | 1.29.7 | 0.76s | 0.749-0.773 | 19.0ms | 19.0ms | in the worker process | 3.11.16 |
 | hatchet | v0.107.0 | 1.237s | 1.113-1.339 | 30.9ms | 30.9ms | in the worker process | 3.12.14 |
 | windmill_script | 1.811.1 EE | 1.504s | 1.428-1.535 | 37.6ms | 37.6ms | process per task | 3.13.5 |
+| windmill_nsjail_tuned | 1.811.1 | 1.567s | 1.561-1.600 | 39.2ms | 39.2ms | nsjail sandbox per task (EE) | 3.13.5 |
 | windmill_tuned | 1.811.1 | 1.594s | 1.583-1.601 | 39.9ms | 39.9ms | process per task | 3.13.5 |
+| kestra_process_tuned | 2.0.2 | 2.381s | 2.295-2.424 | 59.5ms | 59.5ms | process per task | 3.12.3 |
 | temporal | 1.29.7 | 2.995s | 2.994-2.996 | 74.9ms | 74.9ms | in the worker process | 3.11.16 |
+| windmill_nsjail | 1.811.1 | 3.388s | 3.380-3.427 | 84.7ms | 84.7ms | nsjail sandbox per task (EE) | 3.13.5 |
 | windmill | 1.811.1 | 3.443s | 3.347-3.447 | 86.1ms | 86.1ms | process per task | 3.13.5 |
 | kestra_process | 2.0.2 | 3.473s | 3.405-3.609 | 86.8ms | 86.8ms | process per task | 3.12.3 |
 | airflow_tuned | 3.3.1 | 9.106s | 8.844-9.988 | 227.6ms | 227.6ms | process per task | 3.13.14 |
+| kestra_tuned | 2.0.2 | 23.71s | 22.763-24.406 | 592.8ms | 592.8ms | container per task | 3.13.18 |
 | kestra | 2.0.2 | 27.008s | 26.653-27.162 | 675.2ms | 675.2ms | container per task | 3.13.15 |
 | airflow | 3.3.1 | 40.453s | 39.609-41.801 | 1011.3ms | 1011.3ms | process per task | 3.13.14 |
 
@@ -105,12 +119,16 @@ abbreviated.
 | prefect | 3.8.6 | 2.997s | 2.965-3.024 | 299.7ms | 16.3ms | in the flow process | 3.12.14 |
 | temporal | 1.29.7 | 3.468s | 3.455-3.491 | 346.8ms | 11.8ms | in the worker process | 3.11.16 |
 | hatchet | v0.107.0 | 3.518s | 3.510-3.534 | 351.8ms | 35.8ms | in the worker process | 3.12.14 |
+| windmill_nsjail_tuned | 1.811.1 | 3.689s | 3.681-3.691 | 368.9ms | 56.9ms | nsjail sandbox per task (EE) | 3.13.5 |
 | windmill_dedicated | 1.811.1 EE | 3.857s | 3.844-3.900 | 385.7ms | 31.8ms | warm process, one script | 3.13.5 |
+| kestra_process_tuned | 2.0.2 | 3.932s | 3.904-3.995 | 393.2ms | 47.2ms | process per task | 3.12.3 |
 | kestra_process | 2.0.2 | 4.006s | 3.971-4.156 | 400.6ms | 89.6ms | process per task | 3.12.3 |
+| windmill_nsjail | 1.811.1 | 4.106s | 4.092-4.117 | 410.6ms | 98.6ms | nsjail sandbox per task (EE) | 3.13.5 |
 | windmill_tuned | 1.811.1 | 4.133s | 4.109-4.151 | 413.3ms | 59.4ms | process per task | 3.13.5 |
 | windmill_script | 1.811.1 EE | 4.16s | 4.145-4.180 | 416.0ms | 62.1ms | process per task | 3.13.5 |
 | windmill | 1.811.1 | 4.544s | 4.523-4.562 | 454.4ms | 100.5ms | process per task | 3.13.5 |
 | airflow_tuned | 3.3.1 | 6.325s | 5.954-7.009 | 632.5ms | 246.6ms | process per task | 3.13.14 |
+| kestra_tuned | 2.0.2 | 9.514s | 9.328-9.850 | 951.4ms | 586.4ms | container per task | 3.13.18 |
 | kestra | 2.0.2 | 10.104s | 10.025-10.303 | 1010.4ms | 659.4ms | container per task | 3.13.15 |
 | airflow | 3.3.1 | 10.965s | 9.633-11.361 | 1096.5ms | 725.4ms | process per task | 3.13.14 |
 
@@ -126,18 +144,57 @@ others. Prefect 3 tasks are function calls inside the flow process: no job recor
 to a worker, no isolation, no per-task retry dispatch. The state writes that back them are
 asynchronous and batched.
 
+## Isolation tiers
+
+What an engine wraps each task in is a product decision, not a tuning knob, and it moves the
+numbers more than any knob does. Rows are only comparable within a tier:
+
+| tier | Kestra | Windmill | others |
+|---|---|---|---|
+| sandbox per task | `kestra`, `kestra_tuned`: Docker runner, one `python:3.13-slim` container per task (Kestra's default) | `windmill_nsjail`, `windmill_nsjail_tuned`: nsjail (mount, PID, user, network namespaces + seccomp), no image pull or container create | - |
+| fresh process per task | `kestra_process`, `kestra_process_tuned`: `io.kestra.plugin.core.runner.Process` | `windmill`, `windmill_tuned`, `windmill_script`: subprocess with a PID namespace (`FAVOR_UNSHARE_PID=true`), Windmill's default | `airflow`, `airflow_tuned` |
+| warm process | - | `windmill_dedicated` (EE) | `temporal`, `hatchet` run tasks in the worker process |
+| function call | - | - | `prefect` |
+
+Read like this, Windmill's and Kestra's defaults are in different tiers: Kestra sandboxes
+each task by default and Windmill does not (`DISABLE_NSJAIL` defaults to `true`). The fair
+comparisons are row pairs in the same tier:
+
+| tier, `fibonacci_40_10` | Kestra | Windmill |
+|---|---|---|
+| sandbox, default poll | 27.008s | 3.388s |
+| sandbox, tuned poll | 23.710s | 1.567s |
+| process, default poll | 3.473s | 3.443s |
+| process, tuned poll | 2.381s | 1.594s |
+
+Measured on the same box, against that box's control, sandboxing costs Windmill ~1.7ms per
+task (3.319s -> 3.388s) and costs Kestra ~545ms per task (Process 3.527s -> Docker 25.314s):
+almost all of Kestra's default number is starting and tearing down a container.
+
+nsjail is an Enterprise feature for production use. These rows ran on the CE 1.811.1 image,
+which allows it for testing and logs that it does; the sandboxing code path is the same.
+Each `windmill_nsjail*` file carries an `isolation` field, a probe job run on the same worker
+after the reps, showing the job saw a filesystem root of 8 entries (`bin dev etc lib lib64
+proc tmp usr`) instead of the image's 24.
+
 ## Default vs tuned
 
-Every engine ships a default that dominates its result, and in four cases the default is not
-what anyone would run in production. Both columns are published, and each `_tuned` row
+Every engine ships a default that dominates its result, and in several cases the default is
+not what anyone would run in production. Both columns are published, and each `_tuned` row
 differs from its default row by exactly one knob:
 
 | row | knob | default | tuned | effect |
 |---|---|---|---|---|
 | `airflow_tuned` | `scheduler.scheduler_idle_sleep_time` + `core.load_examples` | `1` and `true` (115 example DAGs re-parsed every 30s) | `0.1` and `false` | median inter-task gap 1.019s -> 0.125s |
 | `temporal_tuned` | `history.transferProcessorMaxPollRPS` | `20` | `1000` | 2.995s -> 0.760s on the 40-task workload |
-| `kestra_process` | `taskRunner` on `io.kestra.plugin.scripts.python.Script` | Docker runner, one container per task | `io.kestra.plugin.core.runner.Process` | 27.0s -> 3.47s |
+| `kestra_tuned` | `kestra.jdbc.queues.min-poll-interval` | `25ms` | `5ms` | 27.0s -> 23.7s (same-box control: 25.3s -> 23.7s) |
+| `kestra_process_tuned` | same, on the Process runner | `25ms` | `5ms` | 3.47s -> 2.38s (same-box control: 3.53s -> 2.38s) |
 | `windmill_tuned` | `SLEEP_QUEUE` | `50` (ms between queue polls) | `5` | 3.443s -> 1.594s |
+| `windmill_nsjail_tuned` | same, with nsjail | `50` | `5` | 3.388s -> 1.567s |
+
+`kestra_process` used to be in this table. It is not a knob: it changes what a task runs in
+(see [Isolation tiers](#isolation-tiers)), and Kestra pointed that out in #7, along with
+`min-poll-interval` as the real counterpart of `SLEEP_QUEUE`.
 
 Two of these deserve the detail:
 
@@ -240,6 +297,16 @@ python3 wm_bench.py --steps 10 --fib 33 --warmup 1 --reps 5 --out ../results/win
 and scales the native worker, the indexer and the extra services to 0. Swap in
 `docker-compose.override.tuned.yml` for the `windmill_tuned` rows (the only difference is
 `SLEEP_QUEUE=5`).
+
+For the `windmill_nsjail` rows use `docker-compose.override.nsjail.yml` (adds
+`DISABLE_NSJAIL=false`; note that `ENABLE_NSJAIL` in the base compose belongs to the
+`windmill_extra` debugger service and does not affect the worker), and
+`docker-compose.override.nsjail.tuned.yml` for `windmill_nsjail_tuned`. Pass
+`--probe-isolation` to record the probe job's view of the sandbox in the output:
+
+```bash
+python3 wm_bench.py --steps 40 --fib 10 --warmup 1 --reps 5 --probe-isolation --out ../results/windmill_nsjail_40_10.json
+```
 
 The two EE rows need `WM_IMAGE=ghcr.io/windmill-labs/windmill-ee:1.811.1`, a `LICENSE_KEY`
 in `.env`, and `docker-compose.override.dedicated.yml`, which adds a second worker in the
@@ -371,6 +438,17 @@ sets `io.kestra.plugin.core.runner.Process` explicitly (use `interpreter_probe('
 for its interpreter file) and runs the script as a subprocess of the worker, inside the
 Kestra image and therefore on a different CPython.
 
+For `kestra_tuned` and `kestra_process_tuned`, start Kestra with the override, which pins
+`kestra/kestra:v2.0.2` and sets `kestra.jdbc.queues.min-poll-interval: 5ms`, then run the
+same commands with `--runner docker` and `--runner process`:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.override.tuned.yml up -d
+```
+
+The `python:3.13-slim` tag resolved to 3.13.18 for these rows (3.13.15 in September); the
+interpreter is recorded per file.
+
 ## What this does not measure
 
 This run measures one thing: sequential critical-path latency, on one worker. Explicitly out
@@ -398,6 +476,8 @@ These are all worth measuring. They are a different benchmark.
 - Hatchet's number is the settled state; see the Hatchet section above.
 - Temporal's server is 1.29.7, the newest reachable through the official compose path.
 - Kestra's `latest` tag resolved to 2.0.2 on the run date. Pin `v2.0.2` to reproduce.
+- The eight 2026-12 rows ran on different boxes of the same type; see [Results](#results)
+  for the same-box controls.
 - The interpreter differs per engine and is recorded per file. Compare `overhead/task` on
   `fibonacci_10_33`, not raw totals, across engines on different CPython builds.
 - **The JS and Go rows on windmill.dev are still the 2025 t2.medium run.** This refresh is
@@ -409,6 +489,7 @@ These are all worth measuring. They are a different benchmark.
 README.md          this file
 aggregate.py       results/*.json -> the two tables above, and the docs-site data shape
 validate.py        invariant checks over results/*.json
-results/           24 raw files: 23 runs (engine x workload x config) + one interpreter probe
+results/           32 raw files: 31 runs (engine x workload x config) + one interpreter probe
+controls/          same-box controls for the 2026-12 rows (not in the tables)
 <engine>/          compose file(s), workflow definition, runner and extractor
 ```

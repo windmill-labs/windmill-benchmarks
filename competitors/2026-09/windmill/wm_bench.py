@@ -115,6 +115,33 @@ def step_timings(flow_job_id):
     }
 
 
+PROBE = """import os
+def main():
+    # nsjail only bind-mounts what the job needs, so root_entries and mounts are
+    # what tell a sandboxed job from a bare subprocess (8 vs 24 root entries on
+    # 1.811.1). uid and worker_binary_visible do not: uid 0 is root mapped inside
+    # a user namespace in both modes, and /usr (holding the binary) is mounted.
+    return {
+        "uid": os.getuid(),
+        "worker_binary_visible": os.path.exists("/usr/src/app/windmill"),
+        "root_entries": sorted(os.listdir("/")),
+        "mounts": sum(1 for _ in open("/proc/self/mountinfo")),
+    }
+"""
+
+
+def isolation_probe():
+    """Run one probe script on the same worker, to record whether jobs are sandboxed."""
+    job_id = api("POST", f"/api/w/{WS}/jobs/run/preview",
+                 {"content": PROBE, "language": "python3", "args": {}}, raw=True).strip().strip('"')
+    for _ in range(240):
+        job = api("GET", f"/api/w/{WS}/jobs_u/get/{job_id}")
+        if job.get("type") == "CompletedJob":
+            return job.get("result")
+        time.sleep(0.5)
+    raise TimeoutError("isolation probe did not finish")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--steps", type=int, required=True)
@@ -122,6 +149,8 @@ def main():
     ap.add_argument("--reps", type=int, default=1)
     ap.add_argument("--warmup", type=int, default=1)
     ap.add_argument("--out", default="")
+    ap.add_argument("--probe-isolation", action="store_true",
+                    help="record the isolation probe's result under 'isolation' in the output")
     args = ap.parse_args()
 
     path = f"u/admin/bench_{args.steps}_{args.fib}"
@@ -139,6 +168,8 @@ def main():
 
     result = {"steps": args.steps, "fib": args.fib, "runs": runs,
               "totals": [round(max(r["completed_at"]), 3) for r in runs]}
+    if args.probe_isolation:
+        result["isolation"] = isolation_probe()
     text = json.dumps(result, indent=2)
     if args.out:
         open(args.out, "w").write(text)

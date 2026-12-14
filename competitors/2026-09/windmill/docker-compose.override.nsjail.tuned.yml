@@ -1,0 +1,26 @@
+# nsjail + tuned configuration (the `windmill_nsjail_tuned` rows in results/).
+# Identical to docker-compose.override.nsjail.yml except SLEEP_QUEUE=5 (default 50),
+# the same single knob as docker-compose.override.tuned.yml.
+services:
+  windmill_worker:
+    deploy:
+      replicas: 1
+    environment:
+      - DATABASE_URL=${DATABASE_URL}
+      - MODE=worker
+      - WORKER_GROUP=default
+      - FAVOR_UNSHARE_PID=true
+      - DISABLE_NSJAIL=false
+      - SLEEP_QUEUE=5
+  windmill_worker_native:
+    deploy:
+      replicas: 0
+  windmill_indexer:
+    deploy:
+      replicas: 0
+  windmill_extra:
+    deploy:
+      replicas: 0
+  db:
+    ports:
+      - "5432:5432"

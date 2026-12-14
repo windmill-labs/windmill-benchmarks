@@ -1,0 +1,41 @@
+# Tuned configuration (the `kestra_tuned` and `kestra_process_tuned` rows in results/).
+# Identical to docker-compose.yml except kestra.jdbc.queues.min-poll-interval=5ms
+# (default 25ms): how often the JDBC queue is polled while it has work. This is the
+# knob that corresponds to Windmill's SLEEP_QUEUE. Suggested by Kestra in
+# https://github.com/windmill-labs/windmill-benchmarks/issues/7.
+#
+# KESTRA_CONFIGURATION is a single string, so an override has to restate all of it;
+# the only added lines are the `jdbc:` block.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.override.tuned.yml up -d
+services:
+  kestra:
+    image: kestra/kestra:v2.0.2
+    environment:
+      KESTRA_CONFIGURATION: |
+        datasources:
+          postgres:
+            url: jdbc:postgresql://postgres:5432/kestra
+            driverClassName: org.postgresql.Driver
+            username: kestra
+            password: ${POSTGRES_PASSWORD}
+        kestra:
+          # server:
+          #   basic-auth:
+          #     username: admin@kestra.io # it must be a valid email address
+          #     password: ${KESTRA_PASSWORD} # it must be at least 8 characters long with uppercase letter and a number
+          repository:
+            type: postgres
+          storage:
+            type: local
+            local:
+              base-path: "/app/storage"
+          queue:
+            type: postgres
+          tasks:
+            tmp-dir:
+              path: /tmp/kestra-wd/tmp
+          url: http://localhost:8080/
+          jdbc:
+            queues:
+              min-poll-interval: 5ms
